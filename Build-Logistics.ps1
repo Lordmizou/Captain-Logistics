@@ -2,6 +2,11 @@
 # Once the Captain bridge ABI 1.1 is installed, rebuild this addon alone.
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+# Flat repository: no source subdirectories are required for browser uploads.
+$required = @('make_freight_esm.py','captain_logistics_policy.h','logistics_abi.h','logistics_engine.h','logistics_layout.h','logistics_module.cpp','captain_logistics_test.cpp','captain_logistics_engine_test.cpp','captainlogistics.json','README_Logistics.txt')
+$missing = @($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) })
+if ($missing.Count -gt 0) { throw ('Missing repository files (upload all flat source files): ' + ($missing -join ', ')) }
+Write-Host 'All required flat source files are present.'
 function Run([string]$exe, [string[]]$arguments) {
     & $exe @arguments
     if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)." }
@@ -15,19 +20,23 @@ New-Item -ItemType Directory -Force $work | Out-Null
 Push-Location $work
 try {
     Run 'python' @((Join-Path $root 'make_freight_esm.py'))
-    $include = '/I' + (Join-Path $root 'src')
+    $include = '/I' + $root
     foreach ($test in @('captain_logistics_test','captain_logistics_engine_test')) {
-        Run 'cl.exe' @('/nologo','/std:c++20','/EHsc','/utf-8','/O2','/MT',$include,(Join-Path $root ('test/' + $test + '.cpp')),('/Fe:' + $test + '.exe'))
+        Run 'cl.exe' @('/nologo','/std:c++20','/EHsc','/utf-8','/O2','/MT',$include,(Join-Path $root ($test + '.cpp')),('/Fe:' + $test + '.exe'))
         Run (Join-Path $work ($test + '.exe')) @()
     }
-    Run 'cl.exe' @('/nologo','/std:c++20','/EHsc','/utf-8','/O2','/MT','/LD','/DNOMINMAX','/DWIN32_LEAN_AND_MEAN',$include,(Join-Path $root 'src/logistics_module.cpp'),'/link','/OUT:CaptainLogistics.dll')
+    Run 'cl.exe' @('/nologo','/std:c++20','/EHsc','/utf-8','/O2','/MT','/LD','/DNOMINMAX','/DWIN32_LEAN_AND_MEAN',$include,(Join-Path $root 'logistics_module.cpp'),'/link','/OUT:CaptainLogistics.dll')
     $dll = Join-Path $work 'CaptainLogistics.dll'
     if (-not (Test-Path -LiteralPath $dll)) { throw 'Missing compiled Logistics DLL.' }
     $dllText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))
     foreach ($symbol in @('CaptainLogistics_Init','CaptainLogistics_Dispatch','CaptainLogistics_Page','payment verified: ')) { if (-not $dllText.Contains($symbol)) { throw "Missing $symbol" } }
     $stage = Join-Path $work 'MO2'
     New-Item -ItemType Directory -Force $stage | Out-Null
-    Copy-Item -Path (Join-Path $root 'addon/*') -Destination $stage -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $root 'addon/CaptainLogistics.esm') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $root 'README_Logistics.txt') -Destination $stage
+    $web = Join-Path $stage 'SFSE/Plugins/PhoneTest/web'
+    New-Item -ItemType Directory -Force $web | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'captainlogistics.json') -Destination $web
     $dest = Join-Path $stage 'SFSE/Plugins/CaptainLogistics'
     New-Item -ItemType Directory -Force $dest | Out-Null
     Copy-Item -LiteralPath $dll -Destination $dest

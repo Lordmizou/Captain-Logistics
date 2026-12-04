@@ -5,7 +5,7 @@ This source repository builds **only** the optional CaptainLogistics.dll and its
 ## First GitHub build
 
 1. Create a separate private GitHub repository, e.g. `Captain-Logistics`. Do not upload these files to the Captain Controls repository.
-2. Extract this archive into the new repository root. Include the hidden `.github/workflows/build-logistics.yml` directory. Commit/push the contents to `main` or `master`.
+2. Extract the flat upload archive and upload all 12 files directly to the repository root, replacing existing files of the same name. Keep the existing `.github/workflows/build-logistics.yml` workflow. No src, test, or addon directories need to be uploaded. If setting up a new repository, create the workflow separately using the original workflow YAML. Commit to main or master.
 3. In Actions, run **Build Captain Logistics** (also runs on pushes to main/master). If the workflow isn't shown, verify `.github/workflows/build-logistics.yml` is present and Actions are enabled.
 4. Open the successful build, download `CaptainLogistics-v0.1.1-MO2`, extract the outer GitHub artifact ZIP and install **CaptainLogistics_v0.1.1_MO2.zip** through MO2.
 5. Keep Captain Controls and the other addons enabled. The installed Captain Controls core needs the one-time Logistics bridge ABI 1.1 (provided separately). Enable `CaptainLogistics.esm`.
