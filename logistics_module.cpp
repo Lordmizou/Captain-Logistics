@@ -179,11 +179,24 @@ namespace Native {
             Observation view;
             std::uint64_t save=0;
         };
+        bool Parked(void* ship,Guard guard){
+            if(!guard.Current()||!FormType(ship,Type::kREFR))return false;
+            void* cell=nullptr;
+            const auto* galaxy=Lookup(0x18343);
+            if(!galaxy||!ReadAt(ship,0xB0,cell)||!cell||cell==galaxy||!guard.Current())return false;
+            const bool landed=reinterpret_cast<bool(*)(void*)>(Resolve(119909))(ship);
+            const bool docked=reinterpret_cast<bool(*)(void*)>(Resolve(120230))(ship);
+            const bool space=reinterpret_cast<bool(*)(void*,bool)>(Resolve(63482))(ship,false);
+            return guard.Current()&&landed&&!docked&&!space;
+        }
         bool SameNative(const NativeState& s,Guard guard){
             if(!guard.Current()||host.save_serial()!=s.save||Player()!=s.player.value)return false;
             Owned latest;
             reinterpret_cast<void**(*)(void*,void**)>(Resolve(102957))(s.player.value,&latest.value);
-            return guard.Current()&&latest.value==s.ship.value&&Aboard(s.player.value)==s.ship.value&&guard.Current();
+            if(!guard.Current()||latest.value!=s.ship.value)return false;
+            // Being aboard is no longer required when the actual home ship is parked.
+            const bool authorized=Aboard(s.player.value)==s.ship.value||Parked(s.ship.value,guard);
+            return authorized&&guard.Current()&&host.save_serial()==s.save&&Player()==s.player.value;
         }
         float ItemMass(void* form){return reinterpret_cast<float(*)(void*,std::uint32_t,void*)>(Resolve(117987))(nullptr,0,form);}
         bool Read(NativeState& s,Guard guard){
@@ -193,9 +206,13 @@ namespace Native {
             auto* player=Player();if(!player||!guard.Current()){o.status="Load a save.";return false;}
             s.player.Copy(player);
             reinterpret_cast<void**(*)(void*,void**)>(Resolve(102957))(player,&s.ship.value);
-            void* cell=nullptr;
-            if(!guard.Current()||!FormType(s.ship.value,Type::kREFR)||Aboard(player)!=s.ship.value||!ReadAt(s.ship.value,0xB0,cell)||!cell||!InventoryBindings(player,s.ship.value)){
-                o.status="Board your home ship. Inventory bindings must be verified.";return false;
+            void* cell=nullptr;void* playerCell=nullptr;
+            if(!guard.Current()||!FormType(s.ship.value,Type::kREFR)||!ReadAt(player,0xB0,playerCell)||!playerCell||
+                !ReadAt(s.ship.value,0xB0,cell)||!cell||!InventoryBindings(player,s.ship.value)){
+                o.status="Home ship or inventory is unavailable; service will resume when verified.";return false;
+            }
+            if(Aboard(player)!=s.ship.value&&!Parked(s.ship.value,guard)){
+                o.status="Home ship is not confirmed parked. Freight paused.";return false;
             }
             // Transit suppression is the same fail-closed gate used by Fuel.
             if(!host.local_safe(guard.context)||!guard.Current()){
@@ -291,6 +308,18 @@ namespace Native {
         }
         if(!Adjust(p,s.manifest,plan.marker,plan.nextMarker,guard))return Failure("Freight manifest update could not be verified. Transfers stopped.");
         Log("contract "+std::to_string(plan.job)+" action "+std::to_string(int(plan.kind))+" cargo delta "+std::to_string(plan.delta)+" manifest "+std::to_string(plan.marker)+" -> "+std::to_string(plan.nextMarker));
+        if(plan.kind==Kind::Accept||plan.kind==Kind::BeginUnload||plan.kind==Kind::LoadBatch||plan.kind==Kind::UnloadBatch||plan.kind==Kind::Abort){
+            // Read-only evidence for a later exterior staging trial. Never infer ground coordinates
+            // from a ship interior, and never spawn a guessed base record or delete a world reference.
+            if(guard.Current()){
+                void* shipCell=nullptr;void* playerCell=nullptr;
+                ReadAt(ship,0xB0,shipCell);ReadAt(p,0xB0,playerCell);
+                Log("ground-scene probe: ship="+std::to_string(s.view.ship)+" port="+s.view.place+
+                    " location="+std::to_string(s.view.location)+" shipCell="+std::to_string(ID(shipCell))+
+                    " playerCell="+std::to_string(ID(playerCell))+" aboard="+std::to_string(Aboard(p)==ship)+
+                    " contract="+std::to_string(plan.job)+" stage="+std::to_string(plan.nextMarker%Stages));
+            }
+        }
         return {true,plan.kind==Kind::Accept?"Contract accepted. Loading initiated.":plan.kind==Kind::Archive?"Receipt archived.":plan.kind==Kind::Abort?"Contract cancelled; no payment.":"Transfer step verified."};
     }
 }
@@ -322,7 +351,7 @@ void Fill(LogisticsABI::View& dst){
 extern "C" __declspec(dllexport) int CaptainLogistics_Init(const LogisticsABI::Host* api){
     if(!api||api->version!=LogisticsABI::Version||api->size!=sizeof(LogisticsABI::Host)||!api->resolve||!api->current||!api->save_serial||!api->local_safe||!api->form_from_file||!api->planet||!api->notify||!api->log||!api->misc||!api->refr||!api->achr||!api->avif||!api->lctn)return 0;
     if(initialized)return 0;
-    host=*api;initialized=true;Log("Captain Logistics 0.2.0 independent module initialized; ABI 1.1");return 1;
+    host=*api;initialized=true;Log("Captain Logistics 0.2.1 independent module initialized; ABI 1.1; parked-ship service");return 1;
 }
 extern "C" __declspec(dllexport) int CaptainLogistics_Dispatch(std::uint32_t raw,std::uint64_t epoch,std::int32_t job,LogisticsABI::View* out){
     if(!initialized||!out||out->version!=LogisticsABI::Version||out->size!=sizeof(LogisticsABI::View)||raw>LogisticsABI::Resume)return 0;

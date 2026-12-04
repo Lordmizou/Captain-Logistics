@@ -40,14 +40,14 @@ try {
     $dest = Join-Path $stage 'SFSE/Plugins/CaptainLogistics'
     New-Item -ItemType Directory -Force $dest | Out-Null
     Copy-Item -LiteralPath $dll -Destination $dest
-    $manifest = [ordered]@{addon='Captain Logistics';addon_version='0.2.0';requires_captain_version='0.5.28.2';requires_bridge_abi='1.1';runtime='1.16.244.0';dll_sha256=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant();esm_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'CaptainLogistics.esm') -Algorithm SHA256).Hash.ToLowerInvariant()}
+    $manifest = [ordered]@{addon='Captain Logistics';addon_version='0.2.1';requires_captain_version='0.5.28.2';requires_bridge_abi='1.1';runtime='1.16.244.0';dll_sha256=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant();esm_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'CaptainLogistics.esm') -Algorithm SHA256).Hash.ToLowerInvariant()}
     $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'LOGISTICS_BUILD.json') -Encoding utf8
-    $archive = Join-Path $root 'CaptainLogistics_v0.2.0_MO2.zip'
+    $archive = Join-Path $root 'CaptainLogistics_v0.2.1_MO2.zip'
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
     # Existing GitHub Actions workflow uploads the old filename. Keep a byte-
     # identical alias so existing repositories require no workflow edit.
     $compat = Join-Path $root 'CaptainLogistics_v0.1.1_MO2.zip'
     Copy-Item -LiteralPath $archive -Destination $compat -Force
-    Write-Host "Built independent Logistics addon v0.2.0: $archive" -ForegroundColor Green
-    Write-Host "Legacy workflow artifact alias: $compat (contains v0.2.0)"
+    Write-Host "Built independent Logistics addon v0.2.1: $archive" -ForegroundColor Green
+    Write-Host "Legacy workflow artifact alias: $compat (contains v0.2.1)"
 } finally { Pop-Location }

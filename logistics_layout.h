@@ -51,7 +51,7 @@ inline std::vector<Layout::Block> MakeFreightPage(const std::string& id,const Ob
     const bool action=id.starts_with("@cc:freight-accept:")||id=="@cc:freight-archive"||id=="@cc:freight-abort-go"||id=="@cc:freight-resume";
     std::vector<Block> b;
     auto warning=[&]{
-        if(!o.ready)b.push_back(Note(o.status.empty()?"Board your home ship.":o.status));
+        if(!o.ready)b.push_back(Note(o.status.empty()?"Home ship unavailable. Service resumes when verified.":o.status));
         else if(o.marker&&!ManifestMatches(o))b.push_back(Note("Manifest mismatch. Restore freight; transfers blocked."));
         else if(fault)b.push_back(Note("Operation paused. Verify the manifest."));
         else if(o.docked)b.push_back(Note("Orbital freight not available."));

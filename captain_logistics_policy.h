@@ -175,18 +175,20 @@ inline Kind Automatic(const Observation& o) {
     return Prepare(o,k)?k:Kind::None;
 }
 inline bool Timed(Kind k){return k==Kind::LoadBatch||k==Kind::UnloadBatch;}
-// Feed elapsed real seconds only while observation is valid. Large gaps (pause,
-// freeze, loading) never cause a burst of inventory writes. Restart unfinished
-// interval after reload; already committed steps remain in the save.
+// The engine can credit a real-time gap only after revalidating the same
+// parked ship and service location. Legacy callers keep the old cadence.
+// A long gap never directly emits writes; one due batch per dispatch maximum.
 struct Timer {
     int marker=-1;std::uint32_t ship=0;double elapsed=0;
     void Reset(){marker=-1;ship=0;elapsed=0;}
-    bool Advance(const Observation& o,Kind k,double dt){
+    bool Advance(const Observation& o,Kind k,double dt,bool sameServiceGap=false){
         if(marker!=o.marker||ship!=o.ship){marker=o.marker;ship=o.ship;elapsed=0;}
         if(!Timed(k))return false;
         auto s=Decode(o.marker);if(!s)return false;
         const int wait=WaitSeconds(*s);
-        if(std::isfinite(dt)&&dt>0&&dt<=2.5)elapsed=std::min<double>(wait,elapsed+dt);
+        const bool catchUp=sameServiceGap&&!Legacy(s->job);
+        if(std::isfinite(dt)&&dt>0&&(dt<=2.5||catchUp))
+            elapsed=std::min<double>(wait+(catchUp?Duration(s->job):0),elapsed+dt);
         return elapsed>=wait;
     }
     void Pause(){elapsed=0;}

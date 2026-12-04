@@ -45,6 +45,32 @@ int main(){
     cmd(LogisticsABI::Abort);check(b.o.marker==0&&b.o.cargo[second.good]==0&&b.pays==1);
     b.o.marker=Encode({second,23});++epoch;cmd(LogisticsABI::Reset);tick(100);cmd(LogisticsABI::Resume);tick(100);check(b.pays==1&&Decode(b.o.marker)->stage==23);
     b.current=false;reads=b.captures;tick(20);check(b.captures==reads&&b.pays==1);
+    // A verified parked operation can continue while the player is elsewhere.
+    // A long unsafe gap never emits inventory writes and catches up one batch per tick.
+    {
+        Fake f;Engine<Fake> x(f);double n=1;const std::uint64_t ep=22;
+        auto send=[&](LogisticsABI::Op op,int job=0){x.Dispatch(op,ep,job,n);};
+        auto advance=[&](double delta){n+=delta;send(LogisticsABI::Tick);};
+        send(LogisticsABI::Reset);send(LogisticsABI::Refresh);
+        auto job=Board(f.o).front();send(LogisticsABI::Accept,job.code);advance(1);check(f.loads==1);
+        f.safe=false;advance(150);check(f.loads==1&&f.o.cargo[job.good]==6);
+        f.safe=true;advance(1);check(f.loads==2);advance(1);check(f.loads==3&&Decode(f.o.marker)->stage==11);
+        f.o.port=job.destination;f.o.location=222;advance(5);advance(1);check(f.unloads==1);
+        f.o.ready=false;advance(150);check(f.unloads==1&&f.pays==0);
+        f.o.ready=true;advance(2);check(f.unloads==2&&f.pays==0);advance(1);check(f.unloads==3&&f.pays==1);
+    }
+    {
+        Fake f;Engine<Fake> x(f);double n=1;const std::uint64_t ep=23;
+        auto send=[&](LogisticsABI::Op op,int job=0){x.Dispatch(op,ep,job,n);};
+        auto advance=[&](double delta){n+=delta;send(LogisticsABI::Tick);};
+        send(LogisticsABI::Reset);send(LogisticsABI::Refresh);
+        auto job=Board(f.o).front();send(LogisticsABI::Accept,job.code);advance(1);check(f.loads==1);
+        for(int i=0;i<20;++i)advance(1);
+        f.o.landed=false;f.o.port=-1;advance(1);advance(180);check(f.loads==1);
+        f.o.landed=true;f.o.port=job.origin;advance(1);check(f.loads==1);
+        for(int i=0;i<39;++i){advance(1);}
+        check(f.loads==1);advance(1);check(f.loads==2);
+    }
     // UI: bounded tile grids and reachability of every available offer.
     Fake pageFake;
     auto tileSafe=[](const auto& blocks){return std::none_of(blocks.begin(),blocks.end(),[](const auto& b){return b.kind==LogisticsABI::Graphic||b.fraction>=0;});};
