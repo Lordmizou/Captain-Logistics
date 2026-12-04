@@ -1,0 +1,17 @@
+{
+  "id": "captainlogistics",
+  "title": "Freight & Contracts",
+  "sub": "Captain Logistics",
+  "icon": "E7B8",
+  "home": "home",
+  "hidden": true,
+  "pages": {
+    "home": {
+      "title": "Captain Logistics",
+      "blocks": [
+        {"note": "SOLNET // PORT FREIGHT NETWORK · 0.1.1"},
+        {"include": "@cc:freight-home"}
+      ]
+    }
+  }
+}
