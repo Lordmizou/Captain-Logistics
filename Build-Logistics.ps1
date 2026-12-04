@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 # Flat repository: no source subdirectories are required for browser uploads.
-$required = @('make_freight_esm.py','captain_logistics_policy.h','logistics_abi.h','logistics_engine.h','logistics_layout.h','logistics_module.cpp','captain_logistics_test.cpp','captain_logistics_engine_test.cpp','captainlogistics.json','README_Logistics.txt')
+$required = @('make_freight_esm.py','captain_logistics_policy.h','logistics_abi.h','logistics_engine.h','logistics_layout.h','ground_plan.h','ground_plan_test.cpp','GroundScene_0001295A.txt','logistics_module.cpp','captain_logistics_test.cpp','captain_logistics_engine_test.cpp','captainlogistics.json','README_Logistics.txt')
 $missing = @($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) })
 if ($missing.Count -gt 0) { throw ('Missing repository files (upload all flat source files): ' + ($missing -join ', ')) }
 Write-Host 'All required flat source files are present.'
@@ -21,7 +21,7 @@ Push-Location $work
 try {
     Run 'python' @((Join-Path $root 'make_freight_esm.py'))
     $include = '/I' + $root
-    foreach ($test in @('captain_logistics_test','captain_logistics_engine_test')) {
+    foreach ($test in @('captain_logistics_test','captain_logistics_engine_test','ground_plan_test')) {
         Run 'cl.exe' @('/nologo','/std:c++20','/EHsc','/utf-8','/O2','/MT',$include,(Join-Path $root ($test + '.cpp')),('/Fe:' + $test + '.exe'))
         Run (Join-Path $work ($test + '.exe')) @()
     }
@@ -29,7 +29,7 @@ try {
     $dll = Join-Path $work 'CaptainLogistics.dll'
     if (-not (Test-Path -LiteralPath $dll)) { throw 'Missing compiled Logistics DLL.' }
     $dllText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))
-    foreach ($symbol in @('CaptainLogistics_Init','CaptainLogistics_Dispatch','CaptainLogistics_Page','payment verified: ')) { if (-not $dllText.Contains($symbol)) { throw "Missing $symbol" } }
+    foreach ($symbol in @('CaptainLogistics_Init','CaptainLogistics_Dispatch','CaptainLogistics_Page','CaptainLogistics_GroundPlan','payment verified: ')) { if (-not $dllText.Contains($symbol)) { throw "Missing $symbol" } }
     $stage = Join-Path $work 'MO2'
     New-Item -ItemType Directory -Force $stage | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'addon/CaptainLogistics.esm') -Destination $stage
@@ -40,14 +40,15 @@ try {
     $dest = Join-Path $stage 'SFSE/Plugins/CaptainLogistics'
     New-Item -ItemType Directory -Force $dest | Out-Null
     Copy-Item -LiteralPath $dll -Destination $dest
-    $manifest = [ordered]@{addon='Captain Logistics';addon_version='0.2.1';requires_captain_version='0.5.28.2';requires_bridge_abi='1.1';runtime='1.16.244.0';dll_sha256=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant();esm_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'CaptainLogistics.esm') -Algorithm SHA256).Hash.ToLowerInvariant()}
+    Copy-Item -LiteralPath (Join-Path $root 'GroundScene_0001295A.txt') -Destination $dest
+    $manifest = [ordered]@{addon='Captain Logistics';addon_version='0.2.2';requires_captain_version='0.5.28.2';requires_bridge_abi='1.1';runtime='1.16.244.0';dll_sha256=(Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant();esm_sha256=(Get-FileHash -LiteralPath (Join-Path $stage 'CaptainLogistics.esm') -Algorithm SHA256).Hash.ToLowerInvariant()}
     $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'LOGISTICS_BUILD.json') -Encoding utf8
-    $archive = Join-Path $root 'CaptainLogistics_v0.2.1_MO2.zip'
+    $archive = Join-Path $root 'CaptainLogistics_v0.2.2_MO2.zip'
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
     # Existing GitHub Actions workflow uploads the old filename. Keep a byte-
     # identical alias so existing repositories require no workflow edit.
     $compat = Join-Path $root 'CaptainLogistics_v0.1.1_MO2.zip'
     Copy-Item -LiteralPath $archive -Destination $compat -Force
-    Write-Host "Built independent Logistics addon v0.2.1: $archive" -ForegroundColor Green
-    Write-Host "Legacy workflow artifact alias: $compat (contains v0.2.1)"
+    Write-Host "Built independent Logistics addon v0.2.2: $archive" -ForegroundColor Green
+    Write-Host "Legacy workflow artifact alias: $compat (contains v0.2.2)"
 } finally { Pop-Location }

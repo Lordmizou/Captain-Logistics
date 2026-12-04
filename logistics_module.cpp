@@ -4,6 +4,7 @@
 #include "captain_logistics_policy.h"
 #include "logistics_engine.h"
 #include "logistics_layout.h"
+#include "ground_plan.h"
 #include <windows.h>
 #include <chrono>
 #include <atomic>
@@ -351,7 +352,7 @@ void Fill(LogisticsABI::View& dst){
 extern "C" __declspec(dllexport) int CaptainLogistics_Init(const LogisticsABI::Host* api){
     if(!api||api->version!=LogisticsABI::Version||api->size!=sizeof(LogisticsABI::Host)||!api->resolve||!api->current||!api->save_serial||!api->local_safe||!api->form_from_file||!api->planet||!api->notify||!api->log||!api->misc||!api->refr||!api->achr||!api->avif||!api->lctn)return 0;
     if(initialized)return 0;
-    host=*api;initialized=true;Log("Captain Logistics 0.2.1 independent module initialized; ABI 1.1; parked-ship service");return 1;
+    host=*api;initialized=true;Log("Captain Logistics 0.2.2 independent module initialized; ABI 1.1; optional ground scene");return 1;
 }
 extern "C" __declspec(dllexport) int CaptainLogistics_Dispatch(std::uint32_t raw,std::uint64_t epoch,std::int32_t job,LogisticsABI::View* out){
     if(!initialized||!out||out->version!=LogisticsABI::Version||out->size!=sizeof(LogisticsABI::View)||raw>LogisticsABI::Resume)return 0;
@@ -372,4 +373,10 @@ extern "C" __declspec(dllexport) int CaptainLogistics_Page(const char* id,Logist
         for(std::size_t i=0;i<blocks.size();++i){auto& b=out->blocks[i];const auto& a=blocks[i];b={};b.kind=a.kind;b.fraction=a.fraction;b.fill=a.fill;b.stage=a.stage;Copy(b.text,a.text);Copy(b.value,a.value);Copy(b.target,a.target);}
         return 1;
     }catch(...){Log("Freight presentation stopped.");return 0;}
+}
+
+// Optional independent scene-plan export; older ABI 1.1 hosts ignore it.
+extern "C" __declspec(dllexport) int CaptainLogistics_GroundPlan(const LogisticsABI::View* v,std::uint32_t* phase,std::uint32_t* mask){
+    if(!initialized||!v||!phase||!mask)return 0;
+    return CaptainLogistics::GroundPlan(*v,*phase,*mask)?1:0;
 }
