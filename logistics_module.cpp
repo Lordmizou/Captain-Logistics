@@ -322,7 +322,7 @@ void Fill(LogisticsABI::View& dst){
 extern "C" __declspec(dllexport) int CaptainLogistics_Init(const LogisticsABI::Host* api){
     if(!api||api->version!=LogisticsABI::Version||api->size!=sizeof(LogisticsABI::Host)||!api->resolve||!api->current||!api->save_serial||!api->local_safe||!api->form_from_file||!api->planet||!api->notify||!api->log||!api->misc||!api->refr||!api->achr||!api->avif||!api->lctn)return 0;
     if(initialized)return 0;
-    host=*api;initialized=true;Log("Captain Logistics 0.1.1 independent module initialized; ABI 1.1");return 1;
+    host=*api;initialized=true;Log("Captain Logistics 0.2.0 independent module initialized; ABI 1.1");return 1;
 }
 extern "C" __declspec(dllexport) int CaptainLogistics_Dispatch(std::uint32_t raw,std::uint64_t epoch,std::int32_t job,LogisticsABI::View* out){
     if(!initialized||!out||out->version!=LogisticsABI::Version||out->size!=sizeof(LogisticsABI::View)||raw>LogisticsABI::Resume)return 0;

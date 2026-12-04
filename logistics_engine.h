@@ -75,7 +75,7 @@ public:
             const double dt=last_>0?now-last_:0;last_=now;
             Refresh(now);
             auto kind=Automatic(view_);
-            if(kind==Kind::None){timer_.Pause();return;}
+            if(kind==Kind::None){timer_.Pause();if(s->stage==11)next_=now+5.0;return;}
             if(Timed(kind)&&!timer_.Advance(view_,kind,dt))return;
             if(Execute(kind,0,now)&&kind==Kind::UnloadBatch&&Automatic(view_)==Kind::Pay)Execute(Kind::Pay,0,now);
             return;

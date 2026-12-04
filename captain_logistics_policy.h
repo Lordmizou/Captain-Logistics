@@ -1,5 +1,5 @@
 #pragma once
-// Captain Logistics 0.1: pure freight state machine. No game types, threads or I/O.
+// Captain Logistics 0.2: pure freight state machine. No game types, threads or I/O.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 namespace CaptainLogistics {
-inline constexpr int Batches=10, BatchSeconds=12, Stages=32;
+inline constexpr int LegacyBatches=10, LegacyBatchSeconds=12, Stages=32, Tiers=3;
 struct Port { const char* name; const char* system; const char* body; const char* alias; };
 inline constexpr std::array Ports{
     Port{"New Atlantis","Alpha Centauri","Jemison","New Atlantis Spaceport"},
@@ -36,39 +36,71 @@ inline constexpr std::array Goods{
     Commodity{"Industrial components","Trade Authority",200,7600}
 };
 inline constexpr int PortCount=int(Ports.size()), GoodsCount=int(Goods.size());
-struct Job { int code=0, origin=-1, destination=-1, good=-1, units=0, reward=0; bool local=false; };
+inline constexpr int LegacyCodes=PortCount*PortCount*GoodsCount;
+inline constexpr int MaxCode=LegacyCodes*(Tiers+1);
+inline constexpr std::array<const char*,Tiers> TierNames{"LIGHT","STANDARD","BULK"};
+inline constexpr std::array<int,Tiers> TierMultipliers{1,2,4};
+struct Job { int code=0, origin=-1, destination=-1, good=-1, units=0, reward=0; bool local=false; int tier=-1; };
+inline bool Legacy(const Job& j){return j.tier<0;}
+inline int Duration(const Job& j){
+    if(Legacy(j))return 120;
+    return j.units<=20?120:j.units<=40?150:j.units<=80?180:j.units<=160?240:j.units<=200?300:j.units<=320?360:j.units<=400?420:600;
+}
+inline const char* TierName(const Job& j){return Legacy(j)?"ORIGINAL":TierNames[j.tier];}
+// All pre-0.2 codes and manifest counts are preserved. New offers use
+// a disjoint code range; existing 10-step shipments retain their old schedule.
 inline std::optional<Job> DecodeJob(int code) {
-    if (code<1 || code>PortCount*PortCount*GoodsCount) return {};
-    const int n=code-1, good=n%GoodsCount, dest=(n/GoodsCount)%PortCount, orig=n/(GoodsCount*PortCount);
-    if (orig==dest) return {};
+    if(code<1||code>MaxCode)return {};
+    const bool old=code<=LegacyCodes;
+    int n=old?code-1:code-1-LegacyCodes;
+    const int tier=old?-1:n%Tiers;
+    if(!old)n/=Tiers;
+    const int good=n%GoodsCount, dest=(n/GoodsCount)%PortCount, orig=n/(GoodsCount*PortCount);
+    if(orig==dest)return {};
     const bool local=std::string_view(Ports[orig].system)==Ports[dest].system;
-    return Job{code,orig,dest,good,Goods[good].units,local?Goods[good].localPay:Goods[good].localPay*3/2,local};
+    const int multiplier=old?1:TierMultipliers[tier];
+    const int pay=Goods[good].localPay*multiplier;
+    return Job{code,orig,dest,good,Goods[good].units*multiplier,local?pay:pay*3/2,local,tier};
 }
 inline int Code(int origin,int dest,int good){return 1+(origin*PortCount+dest)*GoodsCount+good;}
-// All freight units weigh 1 kg; exactly divisible into ten batches.
-// A positive, zero-mass manifest stack in player inventory encodes job + phase.
-// It is save-native, not an external sidecar. Do not edit the manifest in inventory.
-// Stage 1..10 = loading, 11 = aboard, 12..21 = unloading,
-// 22 = unloaded, 23 = payment armed/needs review, 24 = verified paid.
+inline int OfferCode(int origin,int dest,int good,int tier){return LegacyCodes+1+((origin*PortCount+dest)*GoodsCount+good)*Tiers+tier;}
+inline bool TradeLane(int a,int b){return (a==3&&b==0)||(a==0&&b==3)||(a==2&&b==3)||(a==3&&b==2);}
+// One active, save-native manifest; no changes to inventory forms or ABI.
+// Original stages: 1..10 load, 11 aboard, 12..21 unload, 22 unloaded,
+// 23 payment armed, 24 paid. New codes use 1,2,3 and 12,13,14 only.
 struct State { Job job; int stage=0; };
 inline int Encode(const State& s){return s.job.code*Stages+s.stage;}
+inline bool ValidStage(const Job& j,int st){return st>=1&&st<=24&&(Legacy(j)||st<=3||st==11||(st>=12&&st<=14)||st>=22);}
 inline std::optional<State> Decode(int marker) {
     if(marker<=0)return {};
     auto job=DecodeJob(marker/Stages);const int stage=marker%Stages;
-    if(!job || stage<1 || stage>24)return {};
+    if(!job || !ValidStage(*job,stage))return {};
     return State{*job,stage};
 }
-inline int Expected(const State& s) {
-    if(s.stage<=10)return (s.stage-1)*s.job.units/Batches;
-    if(s.stage==11)return s.job.units;
-    if(s.stage<=21)return (22-s.stage)*s.job.units/Batches;
-    return 0;
-}
+inline int BatchCount(const Job& j){return Legacy(j)?LegacyBatches:3;}
 inline int DoneBatches(const State& s) {
     if(s.stage<=10)return s.stage-1;
-    if(s.stage==11)return 10;
+    if(s.stage==11)return BatchCount(s.job);
     if(s.stage<=21)return s.stage-12;
-    return 10;
+    return BatchCount(s.job);
+}
+inline int Expected(const State& s) {
+    const int loaded=s.job.units*DoneBatches(s)/BatchCount(s.job);
+    if(s.stage<=10)return loaded;
+    if(s.stage==11)return s.job.units;
+    if(s.stage<=21)return s.job.units-loaded;
+    return 0;
+}
+inline int NextStage(const State& s){
+    if(!Legacy(s.job)&&s.stage==3)return 11;
+    if(!Legacy(s.job)&&s.stage==14)return 22;
+    return s.stage+1;
+}
+inline int WaitSeconds(const State& s){
+    if(s.stage==11||s.stage>=22)return 0;
+    if(Legacy(s.job))return LegacyBatchSeconds;
+    // Begin now, middle at half duration, end at full duration.
+    return DoneBatches(s)==0?0:Duration(s.job)/2;
 }
 struct Observation {
     bool ready=false, landed=false, docked=false;
@@ -91,23 +123,24 @@ inline bool ManifestMatches(const Observation& o) {
     for(int i=0;i<GoodsCount;++i)if(o.cargo[i]!=(s&&s->job.good==i?Expected(*s):0))return false;
     return true;
 }
-// 3 local offers per same-system destination, one long-distance offer.
-// Ports without a local destination do not fabricate one. Rotate the remote
-// destination after each recorded delivery; capacity filtering is explicit.
+// Repeatable spot freight: every supported destination has three commodity
+// types and three sizes, filtered against actual free hold capacity. Local
+// routes first; established trade lanes next. No random reset or expiry.
 inline std::vector<Job> Board(const Observation& o) {
-    std::vector<Job> local,remote;
-    if(!Service(o)||o.marker||!ManifestMatches(o))return local;
-    for(int d=0;d<PortCount;++d)for(int g=0;g<GoodsCount;++g){
-        auto j=DecodeJob(Code(o.port,d,g));
+    std::vector<Job> offers;
+    if(!Service(o)||o.marker||!ManifestMatches(o))return offers;
+    for(int d=0;d<PortCount;++d)for(int tier=0;tier<Tiers;++tier)for(int g=0;g<GoodsCount;++g){
+        auto j=DecodeJob(OfferCode(o.port,d,g,tier));
         if(!j||j->units>o.capacity-o.used+0.001)continue;
-        (j->local?local:remote).push_back(*j);
+        offers.push_back(*j);
     }
-    if(!remote.empty()){
-        const auto start=std::size_t(o.completed)%remote.size();
-        if(local.empty())for(std::size_t i=0;i<std::min<std::size_t>(4,remote.size());++i)local.push_back(remote[(start+i)%remote.size()]);
-        else local.push_back(remote[start]);
-    }
-    return local;
+    std::stable_sort(offers.begin(),offers.end(),[](const Job& a,const Job& b){
+        if(a.local!=b.local)return a.local>b.local;
+        const bool at=TradeLane(a.origin,a.destination),bt=TradeLane(b.origin,b.destination);
+        if(at!=bt)return at>bt;
+        return a.destination<b.destination;
+    });
+    return offers;
 }
 enum class Kind { None, Accept, LoadBatch, BeginUnload, UnloadBatch, Pay, Archive, Abort };
 struct Plan { Kind kind=Kind::None; int marker=0, nextMarker=0, job=0, good=-1, delta=0, reward=0; };
@@ -122,13 +155,13 @@ inline std::optional<Plan> Prepare(const Observation& o,Kind kind,int job=0) {
         return Plan{kind,0,Encode({*it,1}),it->code,it->good,0,0};
     }
     if(!s)return {};
-    const int m=o.marker, stage=s->stage, q=s->job.units/Batches;
+    const int m=o.marker, stage=s->stage;
     const bool origin=Service(o)&&o.port==s->job.origin, dest=Service(o)&&o.port==s->job.destination;
-    Plan p{kind,m,m+1,s->job.code,s->job.good,0,0};
+    Plan p{kind,m,Encode({s->job,NextStage(*s)}),s->job.code,s->job.good,0,0};
     switch(kind){
-        case Kind::LoadBatch: if(!origin||stage>10||o.capacity-o.used+0.001<q)return {};p.delta=q;break;
+        case Kind::LoadBatch: if(!origin||stage>10)return {};p.delta=Expected({s->job,NextStage(*s)})-Expected(*s);if(p.delta<=0||o.capacity-o.used+0.001<p.delta)return {};break;
         case Kind::BeginUnload: if(!dest||stage!=11)return {};break;
-        case Kind::UnloadBatch: if(!dest||stage<12||stage>21)return {};p.delta=-q;break;
+        case Kind::UnloadBatch: if(!dest||stage<12||stage>21)return {};p.delta=Expected({s->job,NextStage(*s)})-Expected(*s);if(p.delta>=0)return {};break;
         case Kind::Pay: if(!dest||stage!=22||o.shipCredits>std::numeric_limits<int>::max()-s->job.reward||o.completed==std::numeric_limits<int>::max())return {};p.reward=s->job.reward;break;
         case Kind::Archive: if(stage!=24)return {};p.nextMarker=0;break;
         case Kind::Abort: if(!Service(o)||stage>=22)return {};p.delta=-Expected(*s);p.nextMarker=0;break;
@@ -144,20 +177,24 @@ inline Kind Automatic(const Observation& o) {
 inline bool Timed(Kind k){return k==Kind::LoadBatch||k==Kind::UnloadBatch;}
 // Feed elapsed real seconds only while observation is valid. Large gaps (pause,
 // freeze, loading) never cause a burst of inventory writes. Restart unfinished
-// 12-second batch after reload; already committed steps remain in the save.
+// interval after reload; already committed steps remain in the save.
 struct Timer {
     int marker=-1;std::uint32_t ship=0;double elapsed=0;
     void Reset(){marker=-1;ship=0;elapsed=0;}
     bool Advance(const Observation& o,Kind k,double dt){
         if(marker!=o.marker||ship!=o.ship){marker=o.marker;ship=o.ship;elapsed=0;}
         if(!Timed(k))return false;
-        if(std::isfinite(dt)&&dt>0&&dt<=2.5)elapsed=std::min<double>(BatchSeconds,elapsed+dt);
-        return elapsed>=BatchSeconds;
+        auto s=Decode(o.marker);if(!s)return false;
+        const int wait=WaitSeconds(*s);
+        if(std::isfinite(dt)&&dt>0&&dt<=2.5)elapsed=std::min<double>(wait,elapsed+dt);
+        return elapsed>=wait;
     }
     void Pause(){elapsed=0;}
     int Remaining(const State& s)const{
         if(s.stage==11||s.stage>=22)return 0;
-        return std::max(0,int(std::ceil((Batches-DoneBatches(s))*BatchSeconds-(marker==Encode(s)?elapsed:0))));
+        const int done=DoneBatches(s);
+        const int remaining=Legacy(s.job)?(LegacyBatches-done)*LegacyBatchSeconds:(done==0?Duration(s.job):(3-done)*Duration(s.job)/2);
+        return std::max(0,int(std::ceil(remaining-(marker==Encode(s)?elapsed:0))));
     }
 };
 }

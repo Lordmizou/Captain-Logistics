@@ -1,15 +1,15 @@
 {
   "id": "captainlogistics",
-  "title": "Freight & Contracts",
-  "sub": "Captain Logistics",
+  "title": "Freight Control",
+  "sub": "Freight Control",
   "icon": "E7B8",
   "home": "home",
   "hidden": true,
   "pages": {
     "home": {
-      "title": "Captain Logistics",
+      "title": "Freight Control",
       "blocks": [
-        {"note": "SOLNET // PORT FREIGHT NETWORK · 0.1.1"},
+        {"note": "CNP // FREIGHT"},
         {"include": "@cc:freight-home"}
       ]
     }

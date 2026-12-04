@@ -1,11 +1,8 @@
-CAPTAIN LOGISTICS v0.1.1 — optional module
+CAPTAIN, NOT PILOT — LOGISTICS v0.2.0
 Requires Captain Controls 0.5.28.2 WITH Logistics bridge ABI 1.1, Starfield 1.16.244.0.
-Install this archive as its own MO2 mod. Enable CaptainLogistics.esm.
-Do not move CaptainLogistics.dll out of SFSE/Plugins/CaptainLogistics: it is
-explicitly loaded by the bridge and is not a root-level SFSE plugin.
-Open Captain Command -> Freight on a tablet or monitor while aboard a landed home ship.
-Do not transfer, sell, drop or console-edit the contract freight or internal manifest items.
-Do not switch ships during a contract (especially across save/load).
-Test on a backup save; verify the ESM in SF1Edit before play.
-To uninstall, first finish/archive or cancel your shipment, save, exit, disable the
-addon in MO2; for guaranteed clean removal use a save from before installing it.
+Replace only the Logistics MO2 mod. Keep CaptainLogistics.esm enabled and the DLL in SFSE/Plugins/CaptainLogistics.
+Freight Control -> Contracts -> destination -> shipment -> accept. Track progress in Active Shipment and Cargo Hold.
+New jobs load/unload in three steps at start, midpoint and end. Larger jobs take longer. All spot routes repeatable after archiving a delivery. One active shipment. Planetary ports only.
+Finish/archive an existing job before updating when possible. Original manifests retain their original ten-step schedule. New manifests are not compatible with older versions.
+Do not transfer, sell, drop or console-edit freight or internal manifest items. Do not switch ships during a contract (especially across save/load).
+Test on a backup save; verify the ESM in SF1Edit before play. To uninstall, finish/archive or cancel first, save, exit and disable the addon. Safest removal is to return to a pre-install save.
