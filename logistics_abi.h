@@ -34,6 +34,14 @@ enum BlockKind : std::uint32_t { Heading=0, Paragraph=1, Note=2, Pair=3, Link=4,
 struct Block { std::uint32_t kind=Paragraph; float fraction=-1.f, fill=0.f, stage=0.f; char text[512]{}, value[512]{}, target[128]{}; };
 inline constexpr std::size_t MaxBlocks=32;
 struct Page { std::uint32_t version=Version, size=sizeof(Page), count=0; Block blocks[MaxBlocks]{}; };
+// Optional export; Host, View and Page layouts remain ABI 1.1.
+struct RouteRequest {
+    std::uint32_t version=Version, size=sizeof(RouteRequest), ship=0;
+    std::int32_t marker=0;
+    char system[64]{}, body[64]{}, destination[96]{};
+};
+using RouteFn=int(*)(const View*,RouteRequest*);
+static_assert(std::is_standard_layout_v<RouteRequest> && std::is_trivially_copyable_v<RouteRequest>);
 using PageFn=int(*)(const char*,Page*);
 using InitFn=int(*)(const Host*);
 using DispatchFn=int(*)(std::uint32_t,std::uint64_t,std::int32_t,View*);

@@ -5,6 +5,8 @@
 #include "logistics_engine.h"
 #include "logistics_layout.h"
 #include "ground_plan.h"
+#include "multi_freight.h"
+#include "multi_layout.h"
 #include <windows.h>
 #include <chrono>
 #include <atomic>
@@ -177,7 +179,9 @@ namespace Native {
             Owned player,ship;
             void *manifest=nullptr,*completed=nullptr,*credits=nullptr,*av=nullptr;
             std::array<void*,GoodsCount> freight{};
-            Observation view;
+            std::array<void*,Slots> manifests{};
+            std::array<std::array<void*,GoodsCount>,Slots> allFreight{};
+            Observation view; Fleet fleet;
             std::uint64_t save=0;
         };
         bool Parked(void* ship,Guard guard){
@@ -200,7 +204,7 @@ namespace Native {
             return authorized&&guard.Current()&&host.save_serial()==s.save&&Player()==s.player.value;
         }
         float ItemMass(void* form){return reinterpret_cast<float(*)(void*,std::uint32_t,void*)>(Resolve(117987))(nullptr,0,form);}
-        bool Read(NativeState& s,Guard guard){
+        bool Read(NativeState& s,Guard guard,int slot=0){
             auto& o=s.view;
             s.save=host.save_serial();
             if(!guard.Current()||!Bindings()||Resolve(63482)!=Base()+0xB58D50){o.status="Runtime or save is not ready.";return false;}
@@ -219,20 +223,28 @@ namespace Native {
             if(!host.local_safe(guard.context)||!guard.Current()){
                 o.status="Freight paused during grav transit.";return false;
             }
-            s.manifest=FreightForm(ManifestID);s.completed=FreightForm(CompletedID);
+            s.completed=FreightForm(CompletedID);
             s.credits=Lookup(CreditsForm);s.av=Lookup(CargoAV);
-            if(!s.manifest||!s.completed||!FormType(s.credits,Type::kMISC)||!FormType(s.av,Type::kAVIF)||
-                !guard.Current()||ItemMass(s.manifest)!=0||ItemMass(s.completed)!=0){o.status="Install and enable CaptainLogistics.esm; manifest records must match.";return false;}
-            for(int i=0;i<GoodsCount;++i){s.freight[i]=FreightForm(0x800+i);if(!s.freight[i]||ItemMass(s.freight[i])!=1||!guard.Current()){o.status="Freight records or mass do not match.";return false;}}
+            if(!s.completed||!FormType(s.credits,Type::kMISC)||!FormType(s.av,Type::kAVIF)||
+                !guard.Current()||ItemMass(s.completed)!=0){o.status="Install and enable the matching CaptainLogistics.esm.";return false;}
+            // Every slot has disjoint real freight items. Read all in one held
+            // ship snapshot; mutations in any slot revalidate shared reservations.
+            for(int j=0;j<Slots;++j){
+                auto* m=FreightForm(SlotManifestID(j));s.manifests[j]=m;
+                if(!m||!guard.Current()||ItemMass(m)!=0){o.status="Install Logistics 0.3.0 ESM with four manifest slots.";return false;}
+                s.fleet.marker[j]=Count(player,m);
+                for(int i=0;i<GoodsCount;++i){
+                    auto* f=FreightForm(SlotCargoID(j,i));s.allFreight[j][i]=f;
+                    if(!f||!guard.Current()||ItemMass(f)!=1){o.status="Freight records or mass do not match.";return false;}
+                    s.fleet.cargo[j][i]=Count(s.ship.value,f);
+                    if(Count(player,f)!=0){o.status="Return all contract freight to the ship cargo hold.";return false;}
+                }
+            }
+            s.manifest=s.manifests[slot];s.freight=s.allFreight[slot];
             o.ship=ID(s.ship.value);o.shipName=Name(s.ship.value);if(o.shipName.empty())o.shipName="Home ship";
             o.capacity=Value(s.ship.value,s.av);o.used=CargoMass(s.ship.value);
-            o.marker=Count(player,s.manifest);o.completed=Count(player,s.completed);
+            o.marker=s.fleet.marker[slot];o.cargo=s.fleet.cargo[slot];o.completed=Count(player,s.completed);
             o.shipCredits=Count(s.ship.value,s.credits);o.playerCredits=Count(player,s.credits);
-            for(int i=0;i<GoodsCount;++i){
-                o.cargo[i]=Count(s.ship.value,s.freight[i]);
-                // A moved/dropped freight item may not be replaced or paid for.
-                if(Count(player,s.freight[i])!=0){o.status="Return all contract freight to the ship cargo hold.";return false;}
-            }
             if(!guard.Current()||!SameNative(s,guard))return false;
             o.landed=reinterpret_cast<bool(*)(void*)>(Resolve(119909))(s.ship.value);
             o.docked=reinterpret_cast<bool(*)(void*)>(Resolve(120230))(s.ship.value);
@@ -245,7 +257,7 @@ namespace Native {
                 o.port=MatchPort(o.place,o.body);
             }
             if(!guard.Current()||!SameNative(s,guard)){o.status="Ship or save changed.";return false;}
-            o.ready=true;
+            o.ready=true;s.fleet.common=o;o=s.fleet.Slot(slot);
             if(!Valid(o)){o.ready=false;o.status="Cargo readings are unavailable.";return false;}
             return true;
         }
@@ -269,21 +281,16 @@ namespace Native {
         }
         Result Failure(const char* msg){Log(msg);return {false,msg};}
     }
-    int Probe(std::uint64_t context,CurrentFn current){
-        Guard guard{context,current};if(!guard.Current()||!Bindings())return -1;
-        auto* p=Player();if(!p)return -1;Owned held;held.Copy(p);
-        auto* m=FreightForm(ManifestID);if(!m||!guard.Current())return -1;
-        auto marker=Count(p,m);return guard.Current()?marker:-1;
+    Fleet CaptureFleet(std::uint64_t context,CurrentFn current){
+        NativeState s;if(!Read(s,{context,current})){s.fleet.common.ready=false;s.fleet.common.status=s.view.status;}return s.fleet;
     }
-    CaptainLogistics::Observation Capture(std::uint64_t context,CurrentFn current){
-        NativeState s;Read(s,{context,current});return s.view;
-    }
-    Result Execute(const CaptainLogistics::Observation& expected,const CaptainLogistics::Plan& plan,std::uint64_t context,CurrentFn current){
+    Result ExecuteFleet(const Fleet& expected,int slot,const CaptainLogistics::Plan& plan,std::uint64_t context,CurrentFn current){
         using namespace CaptainLogistics;
+        if(slot<0||slot>=Slots)return {false,"Invalid shipment slot."};
         const Guard guard{context,current};NativeState s;
-        if(!Read(s,guard))return {false,s.view.status};
-        if(!SameObservation(s.view,expected))return {false,"Manifest, port or ship changed. Refresh the freight page."};
-        auto fresh=Prepare(s.view,plan.kind,plan.job);
+        if(!Read(s,guard,slot))return {false,s.view.status};
+        if(!SameFleet(s.fleet,expected))return {false,"Manifest, port or ship changed. Refresh the freight page."};
+        auto fresh=FleetPrepare(s.fleet,slot,plan.kind,plan.job);
         if(!fresh||!SamePlan(*fresh,plan)||!SameNative(s,guard)||!InventoryBindings(s.player.value,s.ship.value))return {false,"Freight preflight refused."};
         if(plan.kind!=Kind::Archive&&!StillPort(s,guard))return {false,"Port changed; transfer refused."};
         auto* p=s.player.value;auto* ship=s.ship.value;
@@ -308,7 +315,7 @@ namespace Native {
             if(!StillPort(s,guard))return Failure("Ship changed during freight transfer; manifest requires review.");
         }
         if(!Adjust(p,s.manifest,plan.marker,plan.nextMarker,guard))return Failure("Freight manifest update could not be verified. Transfers stopped.");
-        Log("contract "+std::to_string(plan.job)+" action "+std::to_string(int(plan.kind))+" cargo delta "+std::to_string(plan.delta)+" manifest "+std::to_string(plan.marker)+" -> "+std::to_string(plan.nextMarker));
+        Log("slot "+std::to_string(slot+1)+" contract "+std::to_string(plan.job)+" action "+std::to_string(int(plan.kind))+" cargo delta "+std::to_string(plan.delta)+" manifest "+std::to_string(plan.marker)+" -> "+std::to_string(plan.nextMarker));
         if(plan.kind==Kind::Accept||plan.kind==Kind::BeginUnload||plan.kind==Kind::LoadBatch||plan.kind==Kind::UnloadBatch||plan.kind==Kind::Abort){
             // Read-only evidence for a later exterior staging trial. Never infer ground coordinates
             // from a ship interior, and never spawn a guessed base record or delete a world reference.
@@ -328,31 +335,30 @@ namespace Native {
 struct Backend {
     bool Current(std::uint64_t e){return ::Current(e);}
     bool Safe(std::uint64_t e){return Current(e)&&host.local_safe(e)!=0;}
-    int Probe(std::uint64_t e){return Native::Probe(e,::Current);}
-    Observation Capture(std::uint64_t e){return Native::Capture(e,::Current);}
-    EngineResult Execute(const Observation& o,const Plan& p,std::uint64_t e){auto r=Native::Execute(o,p,e,::Current);return {r.ok,std::move(r.message)};}
+    Fleet CaptureFleet(std::uint64_t e){return Native::CaptureFleet(e,::Current);}
+    EngineResult ExecuteFleet(const Fleet& o,int slot,const Plan& p,std::uint64_t e){auto r=Native::ExecuteFleet(o,slot,p,e,::Current);return {r.ok,std::move(r.message)};}
     void Notify(const std::string& s){host.notify(s.c_str());}
 };
 Backend backend;
 }
 namespace {
-Engine<Backend> engine(backend);
+FleetEngine<Backend> engine(backend);
 std::atomic_flag dispatchBusy=ATOMIC_FLAG_INIT;
 struct DispatchGuard { bool acquired=!dispatchBusy.test_and_set(std::memory_order_acquire); ~DispatchGuard(){if(acquired)dispatchBusy.clear(std::memory_order_release);} };
 // Interface is deliberately loaded via the core on its game-task thread, not
 // by the SFSE DLL scanner. No DllMain work, no imported PhoneTest symbols.
 template<std::size_t N> void Copy(char (&buf)[N],const std::string& s){const auto n=std::min(s.size(),N-1);std::memcpy(buf,s.data(),n);buf[n]=0;}
 void Fill(LogisticsABI::View& dst){
-    const auto& o=engine.View();dst={};dst.ready=o.ready;dst.landed=o.landed;dst.docked=o.docked;dst.ship=o.ship;dst.location=o.location;dst.port=o.port;dst.marker=o.marker;dst.completed=o.completed;dst.shipCredits=o.shipCredits;dst.playerCredits=o.playerCredits;
+    const auto& fleet=engine.View();const int slot=fleet.DisplaySlot();const auto o=fleet.Slot(slot);dst={};dst.ready=o.ready;dst.landed=o.landed;dst.docked=o.docked;dst.ship=o.ship;dst.location=o.location;dst.port=o.port;dst.marker=o.marker;dst.completed=o.completed;dst.shipCredits=o.shipCredits;dst.playerCredits=o.playerCredits;
     for(int i=0;i<GoodsCount;++i){dst.cargo[i]=o.cargo[i];}
-    dst.capacity=o.capacity;dst.used=o.used;dst.fault=engine.Fault();dst.remaining=engine.Remaining();
+    dst.capacity=o.capacity;dst.used=o.used;dst.fault=engine.Fault()||(fleet.common.ready&&!fleet.Consistent());dst.remaining=engine.Remaining(slot);
     Copy(dst.shipName,o.shipName);Copy(dst.place,o.place);Copy(dst.body,o.body);Copy(dst.status,o.status);Copy(dst.message,engine.Message());
 }
 }
 extern "C" __declspec(dllexport) int CaptainLogistics_Init(const LogisticsABI::Host* api){
     if(!api||api->version!=LogisticsABI::Version||api->size!=sizeof(LogisticsABI::Host)||!api->resolve||!api->current||!api->save_serial||!api->local_safe||!api->form_from_file||!api->planet||!api->notify||!api->log||!api->misc||!api->refr||!api->achr||!api->avif||!api->lctn)return 0;
     if(initialized)return 0;
-    host=*api;initialized=true;Log("Captain Logistics 0.2.2 independent module initialized; ABI 1.1; optional ground scene");return 1;
+    host=*api;initialized=true;Log("Captain Logistics 0.3.0 independent module initialized; ABI 1.1; four independent manifests and freight autopilot");return 1;
 }
 extern "C" __declspec(dllexport) int CaptainLogistics_Dispatch(std::uint32_t raw,std::uint64_t epoch,std::int32_t job,LogisticsABI::View* out){
     if(!initialized||!out||out->version!=LogisticsABI::Version||out->size!=sizeof(LogisticsABI::View)||raw>LogisticsABI::Resume)return 0;
@@ -367,7 +373,7 @@ extern "C" __declspec(dllexport) int CaptainLogistics_Page(const char* id,Logist
     if(!initialized||!id||!out||out->version!=LogisticsABI::Version||out->size!=sizeof(LogisticsABI::Page))return 0;
     DispatchGuard lock;if(!lock.acquired)return 0;
     try{
-        auto blocks=MakeFreightPage(id,engine.View(),engine.Fault(),engine.Remaining(),engine.Message());
+        auto blocks=MakeFleetPage(id,engine.View(),engine.Fault(),[&](int i){return engine.Remaining(i);},engine.Message());
         if(blocks.size()>LogisticsABI::MaxBlocks)return 0;
         out->count=static_cast<std::uint32_t>(blocks.size());
         for(std::size_t i=0;i<blocks.size();++i){auto& b=out->blocks[i];const auto& a=blocks[i];b={};b.kind=a.kind;b.fraction=a.fraction;b.fill=a.fill;b.stage=a.stage;Copy(b.text,a.text);Copy(b.value,a.value);Copy(b.target,a.target);}
@@ -379,4 +385,15 @@ extern "C" __declspec(dllexport) int CaptainLogistics_Page(const char* id,Logist
 extern "C" __declspec(dllexport) int CaptainLogistics_GroundPlan(const LogisticsABI::View* v,std::uint32_t* phase,std::uint32_t* mask){
     if(!initialized||!v||!phase||!mask)return 0;
     return CaptainLogistics::GroundPlan(*v,*phase,*mask)?1:0;
+}
+
+extern "C" __declspec(dllexport) int CaptainLogistics_Route(const LogisticsABI::View* v,LogisticsABI::RouteRequest* out){
+    if(!initialized||!v||!out||v->version!=LogisticsABI::Version||v->size!=sizeof(LogisticsABI::View)||out->version!=LogisticsABI::Version||out->size!=sizeof(LogisticsABI::RouteRequest))return 0;
+    DispatchGuard lock;if(!lock.acquired)return 0;
+    if(engine.Fault()||!engine.View().DepartureReady()||engine.View().common.ship!=v->ship||!v->ready)return 0;
+    const int requested=out->marker;
+    for(int i=0;i<Slots;++i){const auto& f=engine.View();auto s=Decode(f.marker[i]);if(!s||s->stage!=11||(requested&&requested!=f.marker[i]))continue;
+        auto local=*v;auto o=f.Slot(i);local.marker=o.marker;for(int g=0;g<GoodsCount;++g)local.cargo[g]=o.cargo[g];
+        return CaptainLogistics::FreightRoute(local,*out)?1:0;
+    }return 0;
 }

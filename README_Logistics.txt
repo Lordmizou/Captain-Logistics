@@ -1,27 +1,14 @@
-CAPTAIN, NOT PILOT — LOGISTICS v0.2.2
-Requires Captain Controls 0.5.28.2 WITH Logistics bridge ABI 1.1, Starfield 1.16.244.0.
-Replace only the Logistics MO2 mod. Keep CaptainLogistics.esm enabled and the DLL in SFSE/Plugins/CaptainLogistics.
-Freight Control -> Contracts -> destination -> shipment -> accept. Track progress in Active Shipment and Cargo Hold.
-New jobs load/unload in three steps at start, midpoint and end. Larger jobs take longer. All spot routes repeatable after archiving a delivery. One active shipment. Planetary ports only.
-Finish/archive an existing job before updating when possible. Original manifests retain their original ten-step schedule. New manifests are not compatible with older versions.
-Do not transfer, sell, drop or console-edit freight or internal manifest items. Do not switch ships during a contract (especially across save/load).
-Test on a backup save; verify the ESM in SF1Edit before play. To uninstall, finish/archive or cancel first, save, exit and disable the addon. Safest removal is to return to a pre-install save.
+# Captain, Not Pilot — Logistics 0.3.0
 
-New jobs can continue while you leave the parked home ship, subject to revalidated ship/port identity. Sleep/wait uses elapsed real seconds, not simulated game hours. Never depart or swap ships during service. Read-only ground-scene probes appear in PhoneTest.log; this build does not spawn technicians or pallets.
+Upload all files from this flat source ZIP to the existing Captain-Logistics GitHub repository, replacing files with the same names. Keep the existing GitHub Actions workflow. Build-Logistics.ps1 creates CaptainLogistics_v0.3.0_MO2.zip and the legacy v0.1.1 filename used by the existing workflow (same contents). Install the generated MO2 package, not the source archive. Replace the old DLL and ESM together; keep the ESM filename. The first five MISC forms are unchanged and twelve appended forms provide three additional shipment slots. Finish and archive old shipments before upgrading if practical. Use a test save and do not downgrade with additional slots occupied.
 
-GROUND SCENE TRIAL (optional, requires clearance/scene core overlay 0.5.28.5)
-Disabled by default. Cargo, payment and ESM unchanged.
-Data/SFSE/Plugins/CaptainLogistics/GroundScene_<ship port ID, eight hex digits>.txt
-Seven lines: 1 to enable (0 disables), staging location hex ID, then five
-lines containing XMarker reference ID and NPC_ or STAT BASE form ID.
-First two slots are technicians; last three are static cargo pallets. A pair
-of zeros omits the slot. Anchor must be an explicitly placed XMarker (base
-0000003B) in a clear exterior position in the player's currently loaded cell.
-Use a disposable test save; never use unique/quest NPCs as bases. Runtime IDs
-are save and load-order specific. First test one crate, then one generic NPC.
-The mod logs exterior probe location and cell once per service operation.
-The scene can begin only after an exterior visit to the configured staging
-location; cargo service still proceeds while away. No NPC carrying or AI
-packages are added. Created refs are marked for deletion on completion, abort,
-port/ship change or pre-save. Actual engine removal and NPC placement require
-in-game testing. Never delete or mark permanent scenery refs.
+Requires the accompanying Core 0.5.28.6 source build and the existing StarPhone runtime. ABI 1.1 is unchanged; the optional Route export supplies a selected shipment's destination to Core. Logistics remains independently built and installed.
+
+## Gameplay
+- Up to four simultaneous shipments, each with disjoint real freight items and a save-native manifest. Do not manually move or delete internal items. An already accepted identical offer is unavailable until archived. Routes remain repeatable.
+- Common hold capacity includes all outstanding reservations. Only one loading/unloading/payment operation is serviced at a time. Each new shipment retains the three-batch transfer schedule. Continue to leave the parked ship during service. Physical cargo remains represented by the real hold inventory; temporary exterior scenery is cosmetic.
+- Active shipments: select a shipment card to see its cargo, status, payment and route. Autopilot is available when every outstanding shipment is fully loaded (or paid). It pins the selected shipment and uses existing Core takeoff, direct grav jump and Cruise functions. No automatic landing, no new jump capabilities or auto-selection of next shipment. If a jump is out of range or travel cannot be verified, it stops supervision instead of repeating commands. A manual landing at the correct port is still required for unloading and payment. Release supervision using Cancel autopilot if needed; native flight may continue.
+- Archive each completed receipt to free its slot. Canceling a shipment returns only that shipment's freight at the permitted port, with no reward. A fault or interrupted payment requires verification, not a blind retry.
+- Automatic temporary ground scenes are experimental in New Atlantis only. No manual marker setup required there. Create the empty file Data/SFSE/Plugins/CaptainLogistics/GroundScene_AutoOff.txt if needed to disable the automatic scene. Core owns the placement and cleanup.
+
+Validation: portable C++ policy and simulated gameplay tests; 17-record ESM structural validation; full Windows compilation and engine validation are required. No claim of in-game validation of the new multi-contract or autopilot features.

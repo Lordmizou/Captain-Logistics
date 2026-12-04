@@ -107,12 +107,13 @@ struct Observation {
     std::uint32_t ship=0, location=0;
     int port=-1, marker=-1, completed=-1, shipCredits=-1, playerCredits=-1;
     std::array<int,GoodsCount> cargo{-1,-1,-1};
-    double capacity=0, used=0;
+    double capacity=0, used=0, reserved=0;
     std::string shipName, place, body, status;
+    std::vector<int> blockedCodes;
 };
 inline bool Valid(const Observation& o) {
     return o.ready && o.ship && o.marker>=0 && o.completed>=0 && o.shipCredits>=0 && o.playerCredits>=0 &&
-        std::isfinite(o.capacity) && std::isfinite(o.used) && o.capacity>=0 && o.used>=0 &&
+        std::isfinite(o.capacity) && std::isfinite(o.used) && o.capacity>=0 && o.used>=0 && std::isfinite(o.reserved) && o.reserved>=0 &&
         std::all_of(o.cargo.begin(),o.cargo.end(),[](int n){return n>=0;});
 }
 inline bool Service(const Observation& o) {return Valid(o)&&o.landed&&!o.docked&&o.location&&o.port>=0&&o.port<PortCount;}
@@ -131,7 +132,7 @@ inline std::vector<Job> Board(const Observation& o) {
     if(!Service(o)||o.marker||!ManifestMatches(o))return offers;
     for(int d=0;d<PortCount;++d)for(int tier=0;tier<Tiers;++tier)for(int g=0;g<GoodsCount;++g){
         auto j=DecodeJob(OfferCode(o.port,d,g,tier));
-        if(!j||j->units>o.capacity-o.used+0.001)continue;
+        if(!j||j->units>o.capacity-o.used-o.reserved+0.001||std::find(o.blockedCodes.begin(),o.blockedCodes.end(),j->code)!=o.blockedCodes.end())continue;
         offers.push_back(*j);
     }
     std::stable_sort(offers.begin(),offers.end(),[](const Job& a,const Job& b){
@@ -159,7 +160,7 @@ inline std::optional<Plan> Prepare(const Observation& o,Kind kind,int job=0) {
     const bool origin=Service(o)&&o.port==s->job.origin, dest=Service(o)&&o.port==s->job.destination;
     Plan p{kind,m,Encode({s->job,NextStage(*s)}),s->job.code,s->job.good,0,0};
     switch(kind){
-        case Kind::LoadBatch: if(!origin||stage>10)return {};p.delta=Expected({s->job,NextStage(*s)})-Expected(*s);if(p.delta<=0||o.capacity-o.used+0.001<p.delta)return {};break;
+        case Kind::LoadBatch: if(!origin||stage>10)return {};p.delta=Expected({s->job,NextStage(*s)})-Expected(*s);if(p.delta<=0||o.capacity-o.used-o.reserved+0.001<p.delta)return {};break;
         case Kind::BeginUnload: if(!dest||stage!=11)return {};break;
         case Kind::UnloadBatch: if(!dest||stage<12||stage>21)return {};p.delta=Expected({s->job,NextStage(*s)})-Expected(*s);if(p.delta>=0)return {};break;
         case Kind::Pay: if(!dest||stage!=22||o.shipCredits>std::numeric_limits<int>::max()-s->job.reward||o.completed==std::numeric_limits<int>::max())return {};p.reward=s->job.reward;break;

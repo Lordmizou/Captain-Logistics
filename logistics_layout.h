@@ -67,7 +67,9 @@ inline std::vector<Layout::Block> MakeFreightPage(const std::string& id,const Ob
             const bool running=!fault&&Timed(Automatic(o));
             b.push_back(Pair(running?"Remaining":"Paused",FreightTime(remaining),1.f-float(std::clamp(remaining,0,Duration(s.job)))/float(Duration(s.job))));
             b.push_back(Pair("Transfer stages",std::to_string(DoneBatches(s))+" / "+std::to_string(BatchCount(s.job))));
-        }else if(s.stage==11){b.push_back(Note("Departure cleared. Land at destination."));b.push_back(Link("Navigation","captainnav:home"));}
+        }else if(s.stage==11){b.push_back(Note("Freight secured. Manual landing at destination."));
+            if(!fault&&!o.docked&&ManifestMatches(o))b.push_back(Link("Automatic flight","@cc:freight-autopilot","Takeoff / jump / cruise"));
+            b.push_back(Link("Navigation","captainnav:home"));}
         else if(s.stage==22)b.push_back(Note("Receipt pending at destination."));
         else if(s.stage==23)b.push_back(Note("Payment needs review. No automatic retry."));
         else{b.push_back(Pair("Paid to hold",Credits(s.job.reward)));b.push_back(Link("Archive receipt","@cc:freight-archive","New contracts"));}
