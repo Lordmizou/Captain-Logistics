@@ -5,6 +5,7 @@ from pathlib import Path
 import struct as s
 root=Path(__file__).parent
 p=root/'addon'/'CaptainLogistics.esm'
+p.parent.mkdir(parents=True, exist_ok=True)
 def sub(tag,b): return tag.encode()+s.pack('<H',len(b))+b
 def z(tag,v): return sub(tag,v.encode('ascii')+b'\0')
 def rec(tag,flags,form,data):return s.pack('<4sIIIII',tag.encode(),len(data),flags,form,0,0x240)+data
